@@ -1,0 +1,28 @@
+PRAGMA foreign_keys=ON;
+CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, created INTEGER NOT NULL);
+CREATE TABLE sessions (hash TEXT PRIMARY KEY, uid TEXT NOT NULL REFERENCES users ON DELETE CASCADE, expires INTEGER NOT NULL);
+CREATE INDEX by_user ON sessions(uid);
+CREATE TABLE challenges (email TEXT PRIMARY KEY, challenge TEXT NOT NULL, digest TEXT NOT NULL, expires INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE limits (k TEXT PRIMARY KEY, n INTEGER NOT NULL, expires INTEGER NOT NULL);
+CREATE TABLE pets (id TEXT PRIMARY KEY, uid TEXT NOT NULL REFERENCES users ON DELETE CASCADE, name TEXT NOT NULL, normalized TEXT NOT NULL, UNIQUE(uid,normalized));
+CREATE TABLE trees (id TEXT PRIMARY KEY, uid TEXT NOT NULL REFERENCES users ON DELETE CASCADE, host TEXT NOT NULL REFERENCES pets ON DELETE CASCADE, rev INTEGER NOT NULL DEFAULT 1, created INTEGER NOT NULL);
+CREATE INDEX my_trees ON trees(uid);
+CREATE TABLE invites (hash TEXT PRIMARY KEY, tree TEXT NOT NULL REFERENCES trees ON DELETE CASCADE, expires INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX invitations ON invites(tree);
+-- A reply is the relationship between trees.host and cards.pet. Only accepted
+-- replies count. The sorted pair prevents both duplicate and reversed edges.
+CREATE TABLE cards (id TEXT PRIMARY KEY, tree TEXT NOT NULL REFERENCES trees ON DELETE CASCADE, uid TEXT NOT NULL REFERENCES users ON DELETE CASCADE, pet TEXT NOT NULL REFERENCES pets ON DELETE CASCADE, pair TEXT UNIQUE, accepted INTEGER NOT NULL, hidden INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, UNIQUE(tree,uid));
+CREATE INDEX my_cards ON cards(uid);
+CREATE INDEX tree_cards ON cards(tree,created);
+CREATE TABLE cleanup (id TEXT PRIMARY KEY, due INTEGER NOT NULL);
+CREATE INDEX cleanup_due ON cleanup(due);
+CREATE TRIGGER remove_photo AFTER DELETE ON cards BEGIN
+  INSERT OR REPLACE INTO cleanup VALUES(OLD.id,0);
+  UPDATE trees SET rev=rev+1 WHERE id=OLD.tree;
+END;
+CREATE TRIGGER new_card AFTER INSERT ON cards BEGIN
+  UPDATE trees SET rev=rev+1 WHERE id=NEW.tree;
+END;
+CREATE TRIGGER change_card AFTER UPDATE ON cards BEGIN
+  UPDATE trees SET rev=rev+1 WHERE id=NEW.tree;
+END;

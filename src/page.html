@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en" data-links="on"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Christmas Card Club · iai.pet</title><style>STYLE_HERE</style>
+</head>
+<body>
+<div id="postalLoading" role="status"><strong>✦</strong>Opening your Christmas post…</div>
+<div id="mountains"></div><div id="veil"></div><canvas id="sky" aria-hidden="true"></canvas>
+<header><button class="brand" id="home" aria-label="Home"><i data-i="paw"></i>iai.pet</button>
+<div class="tools"><button id="account">Sign in</button><button id="shelf"><i data-i="book"></i> My album</button><button id="sound" title="Play music" aria-label="Play music"><i data-i="mute"></i></button><button id="restart" aria-label="Replay" title="Replay"><i data-i="reset"></i></button></div></header>
+<main>
+<section id="copy"><div class="edition"><span>✦</span><b id="phase">CHRISTMAS POST</b></div>
+<h1><span id="headline"></span><em id="emphasis"></em></h1>
+<p id="message"></p>
+<div id="note" hidden><div id="address"></div><div id="wishText"></div><div id="signed"></div></div>
+<div id="rowPets" hidden></div>
+<div class="actions"><button id="action" class="primary" disabled>Preparing your gift…</button><button id="secondary" hidden></button><button id="tertiary" hidden></button></div>
+</section>
+<section id="visual" aria-label="Interactive Christmas gift">
+<div id="stage"><div id="fan" hidden><img alt=""><img alt=""></div><canvas id="world" tabindex="0" aria-label="Christmas pack"></canvas><canvas id="flat" hidden></canvas><div id="flash"></div>
+<div id="story" aria-hidden="true"><img id="polaroid" alt=""><img id="showCard" alt=""><div id="openSample"><em>Dear friend,<br><br>With love,<br>Miso</em><img id="tinyCard" alt=""></div><img id="showTree" alt=""></div>
+<button hidden id="present"><i></i><span></span></button>
+<div id="target" hidden><span>＋</span></div>
+<button id="bauble" hidden aria-label="Place photo ornament"><img alt=""></button>
+<button id="skip" hidden>Skip animation ›</button>
+</div>
+<div class="caption"><button id="auto" hidden><i data-i="rotate"></i>Auto Orbit</button><button id="front" hidden>Front View</button><button id="snow" hidden><i data-i="snow"></i>Let It Snow</button><span id="hint"></span></div></section></main>
+<footer><span id="privacy">Free to try · Sign in to share</span><button id="saveCard" hidden><i data-i="download"></i>Save keepsake</button><span id="foot"></span></footer>
+<dialog id="editor"><form id="petForm"><button type="button" class="close" data-close aria-label="Close">×</button><div class="mini" id="formPhase"></div><h2 id="formTitle"></h2>
+<div id="petPart"><button id="cameraStart" type="button"><i data-i="camera"></i> Take a photo</button>
+<label id="photo"><img id="preview" alt="Pet preview"><span><i data-i="camera"></i> Choose pet photos</span><input id="upload" type="file" multiple accept="image/jpeg,image/png,image/webp,image/heic"></label>
+<p id="photosInfo"></p><div id="photosRow"></div>
+<details class="adjust"><summary>Adjust the ornament crop</summary><label>Zoom<input id="zoom" type="range" min="1" max="3" step=".01"></label><label>Horizontal<input id="x" type="range" min="0" max="1" step=".01"></label><label>Vertical<input id="y" type="range" min="0" max="1" step=".01"></label></details>
+<label class="field">Pet’s name<input id="petName" maxlength="20" required autocomplete="off" placeholder="e.g. Maple"></label>
+<label class="field">Personality<select id="trait"><option>Cookie thief</option><option>Little angel</option><option>Chaos maker</option><option>Nap champion</option><option>Snow explorer</option><option>Cuddle expert</option></select></label>
+<label class="field">Birthday <small>Optional · stays on this page</small><input id="birth" type="date"></label>
+</div>
+<div id="wishPart" hidden>
+<label class="field" id="toField">To<input id="to" maxlength="24" placeholder="Dear friend"></label>
+<label class="field">A Christmas wish<textarea id="wish" maxlength="120" rows="4"></textarea></label>
+<button type="button" id="extraFields" aria-expanded="false" hidden>More card options ＋</button><label class="field secret">My little secret <small>Optional</small><input id="secret" maxlength="80" placeholder="I hid a biscuit in the sofa."></label><div class="field duoFields"><label>Card design<select id="design"><option value="winter">Christmas night</option><option value="portrait">Ivory portrait</option></select></label><label>Paw signature<select id="animal"><option>Cat</option><option>Dog</option><option>Rabbit</option></select></label></div>
+<div id="stampInks" role="group" aria-label="Choose stamp ink"></div>
+<label class="agree"><input id="autoCut" type="checkbox" checked>Remove background · cats and dogs</label>
+<p id="notice"></p><label class="agree"><input type="checkbox" id="remember"> Save a draft until this page closes</label></div>
+<p id="error" role="alert"></p><button id="prev" type="button" hidden>Back to photos</button><div id="formDock"><button type="submit" id="confirm" class="primary">Next · Write a wish</button></div>
+</form></dialog>
+<dialog id="cameraSheet" aria-label="Take a pet photo"><button type="button" class="close" data-close aria-label="Close camera">×</button>
+<div class="mini">PET PORTRAIT</div><h2>Catch a moment</h2>
+<div id="lens"><video id="live" autoplay playsinline muted hidden></video><canvas id="shot" hidden></canvas><p id="cameraInfo" role="status">Waiting for camera access…</p></div>
+<div class="controls"><button id="swap" hidden>Switch camera</button><button id="retake" hidden>Retake</button><button id="snap" hidden>Take photo</button><button id="useShot" hidden>Use photo</button></div>
+<button id="chooseInstead">Choose from photos</button></dialog>
+<dialog id="journal" aria-labelledby="journalTitle">
+<button class="close" data-close aria-label="Close album">×</button>
+<div class="mini" id="journalEdition">CHRISTMAS 2026</div>
+<h2 id="journalTitle">Book of friends</h2>
+<div id="overview" hidden><div id="volume"><div id="pockets"></div><button id="leather"><small>✦　 IAI.PET　 ✦</small><img id="cameo" alt=""><strong id="bookName"></strong><em>Book of Friends</em><small id="vintage"></small></button></div>
+<button class="primary" id="unfold">Open book</button>
+<div id="gridTools" hidden><div><button id="sheetPrev" aria-label="Previous sheet">←</button><span id="sheetCount"></span><button id="sheetNext" aria-label="Next sheet">→</button></div><button id="reorder">Rearrange</button><button id="closeBook">Close book</button></div></div>
+<div id="detail"><div id="binderStage"><canvas id="binder" aria-label="Three-dimensional friendship album"></canvas><div id="simpleBook" hidden><img alt="Written greeting"><img alt="Collectible pet card"></div></div>
+<div id="leafnav"><button id="older" aria-label="Previous page">←</button><span id="position" aria-live="polite"></span><button id="newer" aria-label="Next page">→</button></div>
+<div id="journalNote" aria-live="polite"></div>
+<div id="bookTools"><button id="flipCard">Flip card</button><button id="replaySlot">Replay insert</button><button id="exportCard">Save card</button></div>
+</div><button id="gridBack" hidden>All cards</button><button class="primary" id="proceed">Open the letter</button>
+<button id="manageAlbum">Manage collection</button>
+</dialog>
+<dialog id="letter" aria-labelledby="postTitle">
+ <div id="postRoom" tabindex="-1" autofocus>
+  <div id="postBar">
+   <button id="postLogo" class="brand" aria-label="Christmas Card Club home"><i data-i="paw"></i>iai.pet</button>
+   <div><button id="postAccount">Sign in</button><button id="postAudio" aria-label="Play music"><i data-i="mute"></i></button><button id="foldAgain" aria-label="Replay opening"><i data-i="reset"></i></button><button id="leaveCard" aria-label="Close card">×</button></div>
+  </div>
+  <div id="postLayout">
+   <div id="postIntro"><div id="postKicker"></div><h2 id="postTitle"><span id="postLead"></span> <em id="postAccent"></em></h2></div>
+   <div id="paperStage">
+    <canvas id="paperWorld" aria-label="Pop-up Christmas card. Drag to turn it, or tap the empty frame to add a pet." tabindex="0"></canvas>
+    <div id="postFlat" hidden><img id="flatHost" alt="Sender"><button id="flatGuest"></button></div>
+    <div id="foldHint"><span>↔</span> Drag to turn <b>·</b> Tap for snow</div>
+   </div>
+   <div id="postWords">
+    <div id="inkNote"><span id="dear"></span> <span id="greeting"></span> <span id="author"></span></div>
+    <p id="postHelp"></p>
+    <div id="postButtons"><button class="primary" id="openLetter"></button><button id="postAlt"></button></div>
+    <div id="postShare" hidden><input readonly aria-label="Private invitation link" id="postURL"><a id="visitGuest" target="_blank" rel="noopener">Preview invitation ↗</a></div>
+    <button id="postThird"></button><button hidden id="postNext">Invite another friend →</button><div id="postErr" role="status"></div>
+   </div>
+  </div>
+  <div id="postFoot"><span id="postScope"></span><span>CHRISTMAS POST　✦　2026</span></div>
+ </div>
+</dialog>
+<dialog id="login" aria-labelledby="loginTitle"><button class="close" aria-label="Close" data-close>×</button><form>
+<div class="mini">IAI.PET　✦　CHRISTMAS POST</div><h2 id="loginTitle">Keep your cards</h2>
+<p>Use your iai.pet store account. Shopify will open in a new tab while your card stays here.</p>
+<button class="primary">Continue with Shopify</button><p role="status"></p>
+<small>We use your customer ID to find your pets and cards. <a href="/privacy" target="_blank" rel="noopener">Privacy &amp; sharing</a></small>
+</form></dialog><dialog id="panel"><button aria-label="Close" class="close" data-close>×</button><div id="contents"></div></dialog>
+<dialog id="viewer"><button aria-label="Close" class="close" data-close>×</button><div class="mini" id="badge"></div><h2 id="petTitle"></h2><div id="viewArea"><img id="full" alt=""><span id="waitPic">Opening photo…</span></div><p id="viewWish"></p><div class="controls"><button id="left" aria-label="Previous photo">←</button><span id="index"></span><button id="right" aria-label="Next photo">→</button></div><div id="viewActions"></div></dialog>
+<div role="status" id="status"></div><script type="text/plain">LICENSES_HERE</script><script>SCRIPT_HERE</script></body></html>

@@ -1,0 +1,9 @@
+node_modules/
+.wrangler/
+.dev.vars*
+.env*
+dist/
+iai live/
+*.log
+*.sqlite*
+.DS_Store

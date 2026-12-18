@@ -1,0 +1,45 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "iai-pet-christmas",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-06-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": [
+      "/api/*",
+      "/auth/callback"
+    ]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "iai-pet-club",
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "BUCKET",
+      "bucket_name": "iai-pet-private"
+    }
+  ],
+  "triggers": {
+    "crons": [
+      "17 * * * *"
+    ]
+  },
+  "vars": {
+    "SUPPORT_EMAIL": "support@iai.pet",
+    "PUBLIC_ORIGIN": "https://xmas.iai.pet",
+    "SHOPIFY_CLIENT_ID": "9041d2ca-31e2-45c4-8bec-2c1a65f4951f"
+  },
+  "routes": [
+    {
+      "pattern": "xmas.iai.pet",
+      "custom_domain": true
+    }
+  ]
+}
