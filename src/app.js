@@ -1,3 +1,4 @@
+import { installNavigation } from "./navigation.js";
 import { createPostcard } from "./postcard.js";
 import villageImage from "../assets/village.jpg";
 import { videoType, recordCard } from "./reel.js";
@@ -20,6 +21,9 @@ import { stage } from "./scene.js";
 const byId = (id) => document.getElementById(id);
 
 const icons = {
+  house: '<path d="m3 10 9-7 9 7v10h-6v-7H9v7H3Z"/>',
+  cards:
+    '<rect x="8" y="4" width="13" height="17" rx="2"/><path d="M5 17 2 5l10-3m2.5 6v8m-4-4h8"/>',
   book: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 3v18m6-13 1 2 2 1-2 1-1 2-1-2-2-1 2-1z"/>',
   tree: '<path d="M12 2 5 11h3l-5 7h18l-5-7h3zM12 18v4"/>',
 
@@ -87,6 +91,8 @@ function download(blob, filename) {
 }
 const reduced = matchMedia("(prefers-reduced-motion:reduce)").matches;
 const links = true;
+const localPreview = ["127.0.0.1", "localhost"].includes(location.hostname);
+let samplePair = null;
 
 const startCamera = setupCamera(
   (blob) => readPhotos([blob]),
@@ -158,12 +164,20 @@ async function refresh() {
     throw Error("Account changed. Reloading…");
   }
   account = fresh;
+  const n = fresh.friends.length;
+  words(
+    "yearCount",
+    n
+      ? n + " signed " + (n === 1 ? "card" : "cards") + " · Open your book"
+      : "Trade signed cards with pet friends.",
+  );
   const pending = account.trees.reduce((n, t) => n + t.pending, 0);
   for (const k of ["account", "postAccount"])
     words(
       k,
-      account.user ? "My trees" + (pending ? " · " + pending : "") : "Sign in",
+      localPreview ? "Local preview" : account.user ? "Account" : "Sign in",
     );
+  showGifts(pending);
   shelfData.trees = [
     ...account.trees.map((t) => ({
       ...t,
@@ -187,7 +201,11 @@ async function authorize() {
 async function accountSheet() {
   try {
     await authorize();
-    const c = sheet("My trees", "Linked to your iai.pet store account", "CHRISTMAS CARD CLUB");
+    const c = sheet(
+      "Account",
+      "Linked to your iai.pet store account",
+      "CHRISTMAS CARD CLUB",
+    );
     c.querySelector("p").className = "account-copy";
     for (const t of shelfData.trees.filter((t) => t.shared)) {
       const r = el("article");
@@ -204,7 +222,7 @@ async function accountSheet() {
                 : "Gift sent"),
           () => {
             dismiss();
-            if (theater.open) postClose();
+            closeFlow();
             home();
             openTree(t, t.role);
           },
@@ -219,7 +237,12 @@ async function accountSheet() {
       c.append(r);
     }
     if (!account.trees.length)
-      c.append(el("p", "Create an invitation to save your first tree here."));
+      c.append(
+        el(
+          "p",
+          "Save a card privately or invite a friend to start your first tree.",
+        ),
+      );
     if (account.pets.length)
       c.append(
         el("h3", "My pets"),
@@ -238,10 +261,10 @@ async function accountSheet() {
     }
     c.append(
       btn(
-        "Start a new invitation",
+        "Make a new invitation",
         () => {
           dismiss();
-          if (theater.open) postClose();
+          closeFlow();
           home();
           edit(false, null, true);
         },
@@ -280,7 +303,19 @@ async function accountSheet() {
     else toast(e.message);
   }
 }
-$("postAccount").onclick = $("account").onclick = accountSheet;
+$("postAccount").onclick = $("account").onclick = localPreview
+  ? () => {
+      const c = sheet(
+        "Local preview",
+        "Create a card and keep it in this browser. Try both sides of an invitation here before signing in or sharing a real link on the live site.",
+        "IAI.PET",
+      );
+      c.append(
+        btn("Back to my cards", () => goTab("cards"), "primary"),
+        btn("Close", dismiss, "quietLink"),
+      );
+    }
+  : accountSheet;
 function plain(p) {
   const {
     id,
@@ -294,6 +329,8 @@ function plain(p) {
     y,
     zoom,
     hidden,
+    question,
+    answer,
     secret,
     mask,
     stamp,
@@ -313,6 +350,8 @@ function plain(p) {
     y,
     zoom,
     hidden,
+    question,
+    answer,
     secret,
     mask,
     stamp,
@@ -320,6 +359,19 @@ function plain(p) {
     serial,
     made,
   };
+}
+// Upload only the chosen square portrait. Keep local drafts and exports independent.
+function cloudCard(p) {
+  for (const size of [512, 384, 256]) {
+    const ctx = surface(size);
+    ctx.drawImage(p.crop, 0, 0, size, size);
+    for (const quality of [0.84, 0.72, 0.56, 0.4]) {
+      const photo = ctx.canvas.toDataURL("image/jpeg", quality);
+      if (photo.length <= 82000)
+        return { ...plain(p), photos: [photo], zoom: 1, x: 0.5, y: 0.5 };
+    }
+  }
+  throw Error("Choose a simpler photo and try again.");
 }
 async function prepare(p) {
   if (p.crop) return p;
@@ -573,7 +625,7 @@ function ribbon(pets) {
   if (pets.length > 5) row.append(btn("+" + (pets.length - 5), members));
   row.append(
     btn(
-      "Friends album",
+      "Tree album",
       () => openAlbum(active(), active().length - 1, "tree"),
       "more",
     ),
@@ -597,7 +649,8 @@ function render(next, refresh = false) {
   for (const id of ["note", "rowPets", "saveCard"]) visible(id, viewing);
   for (const id of ["target", "bauble"]) visible(id, sealing);
   visible("restart", !home && !sealing);
-  visible("shelf", !sealing && !delivery);
+  if (!refresh) window.scrollTo(0, 0);
+  updateReturnBar();
   const pending =
     viewing && role === "host" && (gifts.length > 0 || (demo && count === 1));
   visible("present", pending);
@@ -685,18 +738,18 @@ function render(next, refresh = false) {
   );
   if (home) {
     copy(
-      "CHRISTMAS COLLECTION   ·   " + config.year,
-      "Your pet’s",
-      "Christmas card.",
-      "Snap a photo, tear open a pack and collect your pet’s card. Invite friends to decorate a tree together.",
+      "01   /   CHRISTMAS EDITION    ·    " + config.year,
+      "Your pet.",
+      "Their card.",
+      "Turn a photo into a Christmas card. Tear open your pack to reveal one of seven foil finishes.",
     );
     activeButtons(
       "Create my pet card",
       () => edit(false),
-      "Open Miso’s invitation",
-      () => showPost("landing", examples[0]),
-      "Try Miso’s pack →",
+      "Try a demo →",
       () => tear(),
+      "Preview a Christmas invitation",
+      () => showPost("landing", examples[0]),
     );
   } else if (step === "pack" && delivery) {
     copy(
@@ -736,12 +789,16 @@ function render(next, refresh = false) {
       styles[draft.finish][0] + ".",
       delivery
         ? "Tuck this card into the album to read the letter inside."
-        : "Slip this card into your book of friends, then hang the matching ornament on your tree.",
+        : "Add it to your collection. Keep it private or invite a friend to join your Christmas tree.",
     );
     activeButtons(
-      "Add to my album",
+      delivery
+        ? "Read the card"
+        : demo
+          ? "Preview the album"
+          : "Add to my cards",
       collect,
-      "Save this card",
+      "Download PNG",
       () => downloadCanvas(collector(draft, art.alpine), "pet-card.png"),
       videoType() ? "Make a 7s video" : null,
       () => makeReel(draft),
@@ -946,7 +1003,11 @@ function newSession() {
   role = "host";
   serial++;
   if (location.hash)
-    history.replaceState(null, "", location.pathname + location.search);
+    history.replaceState(
+      history.state,
+      "",
+      location.pathname + location.search,
+    );
 }
 function home() {
   if (busy) return;
@@ -1035,12 +1096,7 @@ function leavePost() {
     render("tree");
   }
 }
-$("postLogo").onclick = () => {
-  if (!posting) {
-    postClose();
-    home();
-  }
-};
+$("postLogo").onclick = goHome;
 $("leaveCard").onclick = leavePost;
 theater.oncancel = (e) => {
   e.preventDefault();
@@ -1123,11 +1179,25 @@ function joinFromCard(p) {
 }
 function showPost(mode, a, b = null, animate = true) {
   postMode = mode;
+  visible(
+    "nativeShare",
+    mode === "ready" && typeof navigator.share === "function",
+  );
+  visible("duoDownload", mode === "preview" && !!b);
+  $("duoDownload").onclick = savePost;
   postA = a;
   postB = b;
   syncPostAudio();
   visible("postNext", mode === "done" && !!b);
-  $("postNext").onclick = () => inviteFromPet(b);
+  words(
+    "postNext",
+    demo ? "Open our sample yearbook →" : "Invite another friend →",
+  );
+  $("postNext").onclick = () => {
+    if (!demo) return inviteFromPet(b);
+    postClose();
+    openAlbum([a, b], 0, "sample");
+  };
   const note = mode === "gift" || mode === "preview" || mode === "done" ? b : a;
   words("dear", address(note.to) + ",");
   words("greeting", note.wish);
@@ -1223,7 +1293,9 @@ function showPost(mode, a, b = null, animate = true) {
       online
         ? "Send a sealed gift to " +
             a.name +
-            ". Only you two can see your reply. Opening it makes your pets friends."
+            ". Only you two can see it. " +
+            (account.user ? "" : "Sign in to send. ") +
+            "You can download the photo now."
         : demo
           ? "Finish the card to save a picture of you both."
           : "Save your card together on this device. Nothing will be sent automatically.",
@@ -1247,7 +1319,7 @@ function showPost(mode, a, b = null, animate = true) {
         ? a.name +
             " has a surprise waiting under the tree. Save a copy while you wait."
         : "A little Christmas keepsake for the two of you.",
-      "Save our pop-up card",
+      "Download our photo",
       savePost,
       mode === "gift" ? "Back to the tree" : "Unwrap " + a.name + "’s card",
       mode === "gift" ? treeView : openPack,
@@ -1288,9 +1360,30 @@ function showPost(mode, a, b = null, animate = true) {
             tear();
           }
         : makeStart,
-      "Save my pop-up card",
+      "Download my card",
       savePost,
     );
+  } else if (mode === "share" && localPreview) {
+    postUI(
+      "LOCAL PREVIEW",
+      a.name + " saved",
+      "a spot.",
+      "Try the invitation as a friend. Nothing will be uploaded or sent.",
+      "Preview as a friend",
+      () => {
+        postClose();
+        newSession();
+        tree = [a];
+        draft = a;
+        role = "guest";
+        demo = true;
+        render("tree");
+        showPost("guest", a);
+      },
+      "Back to the tree",
+      treeView,
+    );
+    words("postScope", "Preview only · On this device");
   } else if (mode === "ready" || mode === "share") {
     const ready = mode === "ready";
     if (ready) {
@@ -1306,7 +1399,7 @@ function showPost(mode, a, b = null, animate = true) {
         ? "Send this link to one friend. It expires in 7 days or after one reply. Create another link for each friend."
         : "Share " +
             a.name +
-            "’s card, photos and notes with one friend. Only you can see all replies. Sign in to keep your tree.",
+            "’s cropped portrait, answer and notes with one friend. Only you can see all replies. Sign in to keep your tree.",
       ready ? "Copy invitation link" : "Create private invitation",
       ready ? copyPost : sharePost,
       ready ? "Invite another friend" : "Back to the tree",
@@ -1314,6 +1407,12 @@ function showPost(mode, a, b = null, animate = true) {
       ready ? "Back to the tree" : null,
       treeView,
     );
+    if (ready && typeof navigator.share === "function") {
+      words("openLetter", "Share invitation");
+      $("openLetter").onclick = shareNative;
+      words("nativeShare", "Copy invitation link");
+      $("nativeShare").onclick = copyPost;
+    }
     words("postScope", "One link per friend · No public gallery");
   } else if (mode === "joining") {
     postUI(
@@ -1325,7 +1424,7 @@ function showPost(mode, a, b = null, animate = true) {
         : "Hang the new portrait on your Christmas tree.",
       "Place my ornament",
       makeStart,
-      "Save our pop-up card",
+      "Download our photo",
       savePost,
     );
   }
@@ -1381,7 +1480,7 @@ async function confirmPair() {
   try {
     if (remote?.shared) {
       const ref = remote;
-      const response = await api("POST", plain(friend), ref);
+      const response = await api("POST", cloudCard(friend), ref);
       await receive(response, ref);
     } else {
       tree.push(friend);
@@ -1395,7 +1494,9 @@ async function confirmPair() {
     albumPage = lastPage(active().length);
     render("tree");
     postLock(false);
+    if (demo) samplePair = [host, friend];
     showPost("done", host, friend, false);
+    refresh().catch(() => {});
     startPostSound();
     stageCard?.snow();
   } catch (e) {
@@ -1417,7 +1518,7 @@ async function sharePost() {
         await request("trees/" + ref.id + "/invites", "POST", {})
       ).invite;
     } else {
-      const res = await api("POST", plain(tree[0]), null);
+      const res = await api("POST", cloudCard(tree[0]), null);
       ref = {
         shared: true,
         id: res.id,
@@ -1434,8 +1535,10 @@ async function sharePost() {
     remote = ref;
     role = "host";
     demo = false;
+    await vault("delete", "card-" + tree[0].id);
     await receive(data, ref);
     render("tree", true);
+    refresh().catch(() => {});
     postLock(false);
     showPost("ready", tree[0], null, false);
   } catch (e) {
@@ -1444,10 +1547,26 @@ async function sharePost() {
     words("postErr", e.message);
   }
 }
+async function shareNative() {
+  if (postMode !== "ready") return;
+  try {
+    await navigator.share({
+      title: "Christmas with " + postA.name,
+      text: postA.name + " saved your pet a spot on the Christmas tree!",
+      url: $("postURL").value,
+    });
+  } catch (e) {
+    if (e.name !== "AbortError")
+      words("postErr", "Sharing is unavailable. Copy the link below instead.");
+  }
+}
 async function copyPost() {
   try {
     await navigator.clipboard.writeText($("postURL").value);
-    words("openLetter", "Link copied!");
+    words(
+      $("nativeShare").hidden ? "openLetter" : "nativeShare",
+      "Link copied!",
+    );
   } catch {
     $("postURL").select();
     words("postErr", "Copy the selected link to share it.");
@@ -1457,9 +1576,22 @@ function savePost() {
   const a = postA,
     b = postB;
   if (!stageCard) {
-    if (b && tree.length > 1) {
-      postClose();
-      saveScene(true, b);
+    if (b) {
+      const canvas = surface(1200, 930);
+      canvas.fillStyle = "#0b332d";
+      canvas.fillRect(0, 0, 1200, 930);
+      text(canvas, "Christmas together", 136, 82, "#f9e6b9", "italic", 1060);
+      [a, b].forEach((pet, i) =>
+        canvas.drawImage(
+          collector(pet, art.alpine),
+          112 + 510 * i,
+          189,
+          462,
+          654,
+        ),
+      );
+      text(canvas, "iai.pet  ·  " + config.year, 894, 31, "#eed6aa");
+      downloadCanvas(canvas.canvas, "christmas-together.png");
     } else downloadCanvas(collector(a, art.alpine), "christmas-card.png");
     return;
   }
@@ -1528,7 +1660,7 @@ $("skip").onclick = () => {
   visual?.skip();
   visible("skip", false);
 };
-$("home").onclick = home;
+$("home").onclick = goHome;
 $("restart").onclick = () => {
   if (busy) return;
   if (step === "tree" || step === "hang") {
@@ -1548,54 +1680,56 @@ $("front").onclick = () => {
   visual?.front();
 };
 $("auto").onclick = () => setOrbit(!orbit);
-let formStep = 0,
-  editingJoin = false,
+let editingJoin = false,
   editingDraft = false;
 $("extraFields").onclick = () => {
-  const open = $("editor").classList.toggle("expanded");
-  $("extraFields").setAttribute("aria-expanded", String(open));
-  words("extraFields", open ? "Fewer options −" : "More card options ＋");
-  if (open) $("extraFields").scrollIntoView({ block: "center" });
+  const show = $("wishPart").hidden;
+  visible("wishPart", show);
+  $("editor").classList.toggle("expanded", show);
+  $("extraFields").setAttribute("aria-expanded", String(show));
+  words(
+    "extraFields",
+    show ? "Hide card options −" : "Add a wish & personalize ＋",
+  );
+  if (show) $("extraFields").scrollIntoView({ block: "start" });
 };
-function formPage(n) {
-  formStep = n;
-  visible("petPart", !n);
-  visible("wishPart", n || guestEditor);
-  visible("prev", n);
+function formPage() {
+  visible("petPart");
   visible("toField", !editingJoin);
+  visible("extraFields");
+  visible("wishPart", false);
+  $("editor").classList.remove("expanded");
+  $("extraFields").setAttribute("aria-expanded", "false");
+  words("extraFields", "Add a wish & personalize ＋");
   words(
     "formPhase",
-    n
-      ? "2   /   2     ·     CHRISTMAS POST"
-      : "1   /   2     ·     PET PORTRAIT",
+    guestEditor
+      ? "CHRISTMAS WITH " + tree[0].name.toUpperCase()
+      : "CHRISTMAS   /   " + config.year,
   );
   words(
     "formTitle",
-    n
-      ? "Write a little wish"
-      : editingJoin
-        ? "Who’s joining?"
+    guestEditor
+      ? "Add your pet"
+      : editingDraft
+        ? "Edit your card"
         : "Meet your pet",
   );
   words(
     "confirm",
     guestEditor
       ? "Preview us together"
-      : n
-        ? directInvite
-          ? "Open my pop-up card"
-          : "Wrap my pack"
-        : "Next · Write a wish",
+      : directInvite
+        ? "Preview invitation"
+        : "Make my pack",
   );
-  if (guestEditor) {
-    words("formPhase", "CHRISTMAS WITH " + tree[0].name.toUpperCase());
-    words("formTitle", "Add your pet");
-  }
   words(
     "notice",
     editingJoin && remote?.shared
-      ? "Sending shares your photos, name, personality and both notes with the tree owner. Your birthday stays on this page."
-      : "Only sending or inviting saves your card online. Invitees see all selected photos and both notes. Birthdays stay on this page.",
+      ? "Preview first. Sign in to send your portrait and message to " +
+          tree[0].name +
+          "."
+      : "Free to create. Your photo stays on this device until you save online or share.",
   );
   words("error", "");
   $("editor").scrollTop = 0;
@@ -1610,7 +1744,7 @@ function showChosen() {
   words(
     "photosInfo",
     chosen.length +
-      " of 4 photos · The first goes on your card and tree. Tap another to make it first.",
+      " of 4 photos · Only the first crop goes online. Tap a photo to choose it.",
   );
   const r = $("photosRow");
   r.replaceChildren();
@@ -1649,19 +1783,20 @@ function drawStamps() {
 $("animal").onchange = drawStamps;
 let uploadVersion = 0;
 async function edit(join, p, direct = false) {
-  directInvite = direct;
   if (busy) return;
+
+  clearPaused();
+  directInvite = direct;
   if (join && tree.length >= 60)
     return toast(
       "This tree has room for 60 pets. Start a fresh tree to keep going.",
     );
   if (!theater.open) guestEditor = false;
   $("editor").classList.toggle("quick", guestEditor);
-  $("editor").classList.remove("expanded");
-  $("extraFields").setAttribute("aria-expanded", "false");
-  words("extraFields", "More card options ＋");
-  $("wish").rows = guestEditor ? 2 : 4;
-  visible("extraFields", guestEditor);
+  const greeting = $("wish").closest("label");
+  if (guestEditor) $("petPart").append(greeting);
+  else $("toField").after(greeting);
+  $("wish").rows = 2;
 
   editingJoin = join;
   editingDraft = p === draft;
@@ -1679,9 +1814,12 @@ async function edit(join, p, direct = false) {
   drawStamps();
   $("autoCut").checked = !p || !!src.mask;
   $("petName").value = src.name;
+  $("petName").dataset.sample = p ? "" : src.name;
+  $("prompt").value = p?.question || "My favorite treat";
+  $("answer").value = p?.answer || "";
   $("trait").value = src.trait;
   $("to").value = join ? label() : src.to;
-  $("secret").value = guestEditor && !p ? "" : src.secret || "";
+  $("secret").value = p?.secret || "";
   $("wish").value =
     join && !p
       ? "Here’s to warm paws and snowy adventures together!"
@@ -1695,14 +1833,7 @@ async function edit(join, p, direct = false) {
   resetCrop(src);
   showChosen();
   if (!p || p === examples[1])
-    words(
-      "photosInfo",
-      guestEditor
-        ? "Use " + src.name + " or choose your own photo."
-        : "Try " +
-            src.name +
-            " or choose 1–4 photos. Adjust the card crop below.",
-    );
+    words("photosInfo", "Sample photo · Choose yours or try " + src.name + ".");
   formPage(0);
   if (!$("editor").open) $("editor").showModal();
 }
@@ -1735,7 +1866,9 @@ async function readPhotos(files) {
     }
     resetCrop();
     showChosen();
-    if (["Miso", "Coco"].includes($("petName").value)) $("petName").value = "";
+    if ($("petName").dataset.sample === $("petName").value)
+      $("petName").value = "";
+    delete $("petName").dataset.sample;
     if (examples.some((p) => p.secret === $("secret").value))
       $("secret").value = "";
     words("error", "");
@@ -1745,7 +1878,10 @@ async function readPhotos(files) {
     if (ticket === uploadVersion) $("confirm").disabled = false;
   }
 }
-$("prev").onclick = () => formPage(0);
+$("petName").addEventListener(
+  "input",
+  () => delete $("petName").dataset.sample,
+);
 $("petForm").onsubmit = async (e) => {
   e.preventDefault();
   if ($("confirm").disabled) return;
@@ -1754,10 +1890,7 @@ $("petForm").onsubmit = async (e) => {
     words("error", "Please enter a name.");
     return;
   }
-  if (!formStep && !guestEditor) {
-    formPage(1);
-    return;
-  }
+
   joining = editingJoin;
   const p = {
     name,
@@ -1768,6 +1901,8 @@ $("petForm").onsubmit = async (e) => {
     trait: $("trait").value,
     to: $("to").value.trim() || config.recipient,
     wish: $("wish").value.trim() || config.greeting,
+    question: $("prompt").value,
+    answer: $("answer").value.trim(),
     secret: $("secret").value.trim(),
     finish: editingDraft ? draft.finish : rand(),
     x: +$("x").value,
@@ -1788,7 +1923,7 @@ $("petForm").onsubmit = async (e) => {
     guestEditor ? "Making your portrait…" : "Wrapping your card…",
   );
   if (cutRequested) {
-    p.mask = await maskFor(p.crop);
+    p.mask = await maskFor(p.crop).catch(() => null);
     if (p.mask) p.cut = await silhouette(p.crop, p.mask).catch(() => null);
   }
   if (job !== uploadVersion || !$("editor").open) return;
@@ -1806,12 +1941,8 @@ $("petForm").onsubmit = async (e) => {
   } else {
     if (theater.open) postClose();
     render("pack");
-    if (cutRequested)
-      toast(
-        p.cut
-          ? "Background removed on this device."
-          : "Kept the original photo for a clearer portrait.",
-      );
+    if (cutRequested && !p.cut)
+      toast("We kept the original background for a clearer portrait.");
   }
   if ($("remember").checked) {
     try {
@@ -1825,7 +1956,13 @@ $("petForm").onsubmit = async (e) => {
     }
   }
 };
-async function api(method = "GET", body, ref = remote, check = false) {
+async function api(
+  method = "GET",
+  body,
+  ref = remote,
+  check = false,
+  collection = "",
+) {
   if (method === "POST" && ref) await authorize();
   const path = "trees" + (ref ? "/" + ref.id : "");
   const headers = ref?.invite ? { "x-invitation": ref.invite } : {};
@@ -1835,6 +1972,14 @@ async function api(method = "GET", body, ref = remote, check = false) {
   });
   if (!data?.people) return data;
   const cached = new Map((remote === ref ? tree : []).map((p) => [p.id, p]));
+  // Read only portraits for the open book. The first entry is the tree owner.
+  if (collection === "mine")
+    data.people = data.people.filter((p) => p.id === ref.mine);
+  if (collection === "friends")
+    data.people = data.people.filter(
+      (p, index) =>
+        !p.sealed && !p.hidden && (ref.admin ? p.id !== ref.mine : index === 0),
+    );
   const queue = data.people.slice();
   async function fill() {
     while (queue.length) {
@@ -1858,13 +2003,13 @@ function keepReference() {
 
   if (remote.shared)
     history.replaceState(
-      null,
+      history.state,
       "",
       location.pathname + location.search + "#tree=" + remote.id,
     );
   else
     history.replaceState(
-      null,
+      history.state,
       "",
       location.pathname + location.search + "#local=" + remote.id,
     );
@@ -1933,6 +2078,7 @@ async function unwrap() {
       const data = await api("PATCH", { id: gift.id, unwrap: true }, ref);
       if (remote !== ref) return;
       await receive(data, ref);
+      refresh().catch(() => {});
       draft = tree.find((p) => p.id === gift.id);
     } else if (demo) {
       draft = examples[1];
@@ -1957,7 +2103,7 @@ async function hang() {
   const count = active().length;
   try {
     if (remote?.shared) {
-      const data = await api("POST", plain(draft));
+      const data = await api("POST", cloudCard(draft));
       await receive(data, remote);
     } else {
       if (!joining) tree = [];
@@ -2059,6 +2205,25 @@ async function sync() {
       )
     )
       postClose();
+    if (
+      theater.open &&
+      postMode === "done" &&
+      postB &&
+      !tree.find((p) => p.id === remote.mine)?.sealed &&
+      $("postKicker").textContent === "GIFT SENT"
+    ) {
+      showPost(
+        "done",
+        tree[0],
+        tree.find((p) => p.id === remote.mine) || postB,
+        false,
+      );
+      words(
+        "postErr",
+        "You’re friends! Open Yearbook to read your signed cards.",
+      );
+    }
+    refresh().catch(() => {});
     if (theater.open && postMode === "ready" && gifts.length) {
       words(
         "postErr",
@@ -2119,6 +2284,7 @@ function sheet(heading, sub = "", tag = "CHRISTMAS PET POST") {
     c = $("contents");
   c.replaceChildren(el("div", tag, "mini"), el("h2", heading));
   if (sub) c.append(el("p", sub));
+  panel.dataset.tab = "";
   if (!panel.open) panel.showModal();
   panel.scrollTop = 0;
   return c;
@@ -2247,7 +2413,7 @@ async function shelf() {
   if (busy) return;
   const c = sheet(
     "My collection",
-    "Shared trees follow your account. Unsent drafts last until this page closes.",
+    "Device cards stay in this browser until removed. Shared trees follow your account. Drafts last for this visit.",
     "PET PASSPORT",
   );
   const records = await vault("all").catch(() => []);
@@ -2288,7 +2454,7 @@ async function shelf() {
     c.append(r);
   }
   const cards = records.filter((r) => r.type === "card");
-  if (cards.length) c.append(el("h3", "Collected cards"));
+  if (cards.length) c.append(el("h3", "Cards on this device"));
   for (const record of cards) {
     const row = el("article");
     const show = btn("", async () => {
@@ -2483,9 +2649,56 @@ function overview(covered) {
   visible("manageAlbum", journalMode !== "sample");
   words(
     "manageAlbum",
-    journalMode === "tree" ? "Manage tree" : "Manage collection",
+    journalMode === "tree"
+      ? "Manage tree"
+      : journalMode === "yearbook"
+        ? "Manage friends"
+        : "Manage collection",
   );
-  words("journalTitle", covered ? "Book of Friends" : "My Christmas cards");
+  visible("keepClub", false);
+  visible("saveState", false);
+  visible("bookExtras", ["yearbook", "saved"].includes(journalMode));
+  const extras = $("bookExtras");
+  extras.replaceChildren();
+  if (journalMode === "saved") {
+    const finishes = new Set(pages.map((p) => p.finish));
+    const dots = el("span", undefined, "finishDots");
+    dots.setAttribute("aria-hidden", "true");
+    for (const [i, [name, color]] of styles.entries()) {
+      const dot = el("i");
+      dot.title = name;
+      if (finishes.has(i)) {
+        dot.style.background = color;
+        dot.className = "unlocked";
+      }
+      dots.append(dot);
+    }
+    extras.append(
+      dots,
+      el("span", finishes.size + " of " + styles.length + " foil finishes"),
+    );
+  } else if (journalMode === "yearbook") {
+    const next = account.trees.find((t) => t.pending);
+    if (next)
+      extras.append(
+        btn("Open gifts on " + next.name + "’s tree →", () =>
+          goToTree({ ...next, shared: true, role: "host" }),
+        ),
+      );
+    extras.append(btn("Invite a friend →", pickInvitation));
+  }
+  $("leather").querySelector("em").textContent =
+    journalMode === "saved" ? "Card collection" : "Book of Friends";
+  words(
+    "journalTitle",
+    journalMode === "yearbook"
+      ? "Friends’ yearbook"
+      : journalMode === "saved"
+        ? "My cards"
+        : covered
+          ? "Book of Friends"
+          : "My Christmas cards",
+  );
   words(
     "journalEdition",
     "CHRISTMAS   ·   " +
@@ -2494,7 +2707,10 @@ function overview(covered) {
       pages.length +
       (pages.length === 1 ? " CARD" : " CARDS"),
   );
-  words("bookName", albumOwner.name + "’s");
+  words(
+    "bookName",
+    ["yearbook", "saved"].includes(journalMode) ? "My" : albumOwner.name + "’s",
+  );
   $("bookName").classList.toggle("long", albumOwner.name.length > 11);
   $("cameo").src = face(albumOwner);
   words("vintage", "CHRISTMAS  ·  " + config.year);
@@ -2549,7 +2765,9 @@ function updateBookText() {
   words(
     "journalEdition",
     (journalMode === "collect" ? "03    /    " : "") +
-      "BOOK OF FRIENDS    ·    " +
+      (["saved", "collect"].includes(journalMode)
+        ? "MY CARDS    ·    "
+        : "YEARBOOK    ·    ") +
       config.year,
   );
   words(
@@ -2559,9 +2777,11 @@ function updateBookText() {
       : journalMode === "collect"
         ? joining
           ? "A new friend"
-          : "Your first page"
+          : demo
+            ? "Sample card"
+            : pet.name + "’s card"
         : journalMode === "sample"
-          ? "Miso’s book of friends"
+          ? (pages[0]?.name || "Miso") + "’s book of friends"
           : journalMode === "saved"
             ? "My Christmas cards"
             : label() + "’s book of friends",
@@ -2570,24 +2790,86 @@ function updateBookText() {
     "position",
     pet.name + "   ·   " + (pageIndex + 1) + " / " + pages.length,
   );
-  words("journalNote", flipped ? pet.secret || pet.wish : pet.wish);
+  const year = journalMode === "yearbook";
+  if (year) words("journalTitle", pet.name + " & " + pet.partner);
+  const signed = pet.made
+    ? new Date(pet.made).toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      })
+    : "";
+  words(
+    "journalNote",
+    flipped
+      ? [
+          pet.answer ? pet.question + " · " + pet.answer : "",
+          pet.secret || pet.wish,
+          signed,
+        ]
+          .filter(Boolean)
+          .join("  /  ")
+      : pet.wish,
+  );
+  visible("bookExtras", false);
+  const localCard =
+    journalMode === "saved" && !pet.origin && pet.type === "card";
+  visible(
+    "keepClub",
+    localCard ||
+      (journalMode === "collect" &&
+        !demo &&
+        !joining &&
+        !remote?.shared &&
+        pet.id === draft?.id),
+  );
+  visible(
+    "saveState",
+    journalMode === "collect" ||
+      journalMode === "saved" ||
+      journalMode === "gift",
+  );
+  words(
+    "saveState",
+    journalMode === "gift"
+      ? demo
+        ? "Sample gift"
+        : "Friend’s card"
+      : journalMode === "saved"
+        ? pet.origin?.shared
+          ? "Saved to your account"
+          : pet.temporary
+            ? "This tab only"
+            : "Saved on this device"
+        : demo
+          ? "Demo only · No card saved"
+          : pet.saveLabel || "Saving on this device…",
+  );
+  words("keepClub", "Move to my account");
+  if (localPreview) visible("keepClub", false);
   words("flipCard", flipped ? "Put card back" : "Flip card");
   words(
     "proceed",
     ["collect", "gift"].includes(journalMode)
-      ? "Open the pop-up card"
+      ? journalMode === "collect" && !joining && !demo
+        ? "Preview invitation"
+        : "Open the pop-up card"
       : journalMode === "tree"
         ? "Back to the tree"
         : journalMode === "sample"
           ? "Try Miso’s pack"
           : pet.origin
             ? "Visit " + pet.origin.name + "’s tree"
-            : "Start a tree with this card",
+            : "Preview invitation",
   );
   visible("manageAlbum", !["collect", "gift"].includes(journalMode));
   words(
     "manageAlbum",
-    journalMode === "tree" ? "Manage tree" : "Manage collection",
+    journalMode === "tree"
+      ? "Manage tree"
+      : journalMode === "yearbook"
+        ? "Manage friends"
+        : "Manage collection",
   );
   visible("older", pages.length > 1);
   visible("newer", pages.length > 1);
@@ -2670,16 +2952,19 @@ async function collect() {
       true,
     );
   else openAlbum([...active(), pet], active().length, "collect", true);
-  if (!demo && !remote?.shared && !delivery)
+  if (!demo && !remote?.shared && !delivery && !joining) {
+    let saved = false;
     try {
-      await vault("save", "card-" + pet.id, {
-        type: "card",
-        savedAt: Date.now(),
-        ...plain(pet),
-      });
-    } catch {
-      toast("Storage unavailable. Download your card before leaving.");
-    }
+      const record = { ...cloudCard(pet), type: "card", savedAt: Date.now() };
+      saved = await vault("save", "card-" + pet.id, record);
+      if (!saved) record.temporary = true;
+    } catch {}
+    pet.saveLabel = saved
+      ? "Saved on this device · Only in this browser"
+      : "This tab only · Download a copy before leaving";
+    if (journal.open && journalMode === "collect" && pages[pageIndex] === pet)
+      words("saveState", pet.saveLabel);
+  }
 }
 function pageMove(dir) {
   if (turning || pages.length < 2) return;
@@ -2698,14 +2983,19 @@ $("exportCard").onclick = () =>
 $("manageAlbum").onclick = () => {
   journal.close();
   if (journalMode === "tree") members();
+  else if (journalMode === "yearbook") accountSheet();
   else shelf();
 };
 $("proceed").onclick = () => {
   journal.close();
   if (["collect", "gift"].includes(journalMode)) letter();
-  else if (journalMode === "sample") tear();
-  else if (journalMode === "saved") {
+  else if (journalMode === "sample") {
+    closeFlow();
+    home();
+    tear();
+  } else if (["saved", "yearbook"].includes(journalMode)) {
     const chosenCard = pages[pageIndex];
+    closeFlow();
     if (chosenCard.origin)
       return openTree(chosenCard.origin, chosenCard.origin.role);
     newSession();
@@ -2767,63 +3057,592 @@ bookStage.onpointerup = (e) => {
 };
 // Keep shared photos attached to their original tree. A local album entry only
 // materializes from current permissions, never from an old guest image cache.
-async function allCards() {
-  await refresh().catch(() => {});
+async function allCards(year = false) {
+  const connected = await refresh().then(
+    () => true,
+    () => false,
+  );
   const local = await vault("all").catch(() => []);
   const cards = local
     .filter((x) => x.type === "card")
     .sort((a, b) => (a.savedAt || 0) - (b.savedAt || 0));
   const key = (p) =>
-    p.petId
-      ? p.id
-      : [
-          p.serial || "",
-          p.name,
-          p.trait,
-          p.wish,
-          p.secret || "",
-          p.finish,
-          p.photos[0],
-        ].join("\u0000");
-  const found = new Map(cards.map((p) => [key(p), p]));
+    p.id ||
+    [
+      p.serial || "",
+      p.name,
+      p.trait,
+      p.wish,
+      p.secret || "",
+      p.question || "",
+      p.answer || "",
+      p.finish,
+      p.photos[0],
+    ].join("\u0000");
+  if (!connected && (year || (!cards.length && account.user)))
+    throw Error("Offline");
+  const found = new Map((year ? [] : cards).map((p) => [key(p), p]));
   const visited = new Set();
   for (const ref of stored().trees) {
-    if (visited.has(ref.id)) continue;
+    if (
+      (!connected && ref.shared) ||
+      visited.has(ref.id) ||
+      (year && !account.friends.some((f) => f.tree === ref.id))
+    )
+      continue;
     try {
       const entries = ref.shared
         ? links
-          ? (await api("GET", null, ref)).people
+          ? (await api("GET", null, ref, false, year ? "friends" : "mine"))
+              .people
           : []
         : (await vault("get", "tree-" + ref.id))?.data || [];
       visited.add(ref.id);
       for (const p of entries) {
-        if (p.hidden) continue;
+        if (
+          p.hidden ||
+          (!year &&
+            p.id !==
+              (ref.admin || ref.role === "host"
+                ? ref.mine || entries[0]?.id
+                : ref.mine))
+        )
+          continue;
+        if (year) {
+          const relation = account.friends.find(
+            (f) =>
+              f.tree === ref.id &&
+              (f.admin ? f.card === p.id : p.id === entries[0].id),
+          );
+          if (relation && !p.sealed)
+            found.set(relation.card, {
+              ...p,
+              made: relation.signedAt || p.made,
+              partner: relation.admin ? relation.host : relation.guest,
+              origin: ref,
+            });
+          continue;
+        }
         const id = key(p),
           old = found.get(id);
         if (!old || (!old.origin?.shared && ref.shared) || !old.origin)
           found.set(id, { ...(old || p), origin: ref });
       }
-    } catch {
-      /* Expired or deleted invitations remain manageable on the shelf. */
+    } catch (e) {
+      if (e.status !== 404) throw e;
     }
   }
   return Array.from(found.values());
 }
-$("shelf").onclick = async () => {
-  if (busy || journal.open) return;
-  if (step === "tree") return openAlbum(active(), active().length - 1, "tree");
-  const atStep = step;
-  const saved = await allCards();
-  if (step !== atStep || busy || document.querySelector("dialog[open]")) return;
-  if (saved.length) {
-    const prepared = await Promise.all(saved.map(prepare));
-    if (step === atStep && !busy && !document.querySelector("dialog[open]"))
-      return openAlbum(prepared, prepared.length - 1, "saved");
+$("keepClub").onclick = async () => {
+  const b = $("keepClub");
+  const selectedCard = pages[pageIndex];
+  if (b.disabled || !selectedCard || selectedCard.origin?.shared) return;
+  b.disabled = true;
+  try {
+    await authorize();
+    const result = await api(
+      "POST",
+      { ...cloudCard(selectedCard), privateOnly: true },
+      null,
+    );
+    const ref = { id: result.id, admin: true, shared: true, rev: 0 };
+    await vault("delete", "card-" + selectedCard.id);
+    closeFlow();
+    clearPaused();
+    await openTree(ref, "host");
+    toast("Saved privately. Invite a friend whenever you like.");
+  } catch (e) {
+    words("journalNote", e.message);
+  } finally {
+    b.disabled = false;
+  }
+};
+// One set of destinations across the pack, the invitation and both books.
+let paused = null,
+  navTicket = 0;
+function updateReturnBar() {
+  visible(
+    "returnBar",
+    step === "home" && (!!paused || !$("pendingGifts").hidden),
+  );
+}
+function showGifts(n) {
+  words("giftCount", n > 99 ? "99+" : n);
+  visible("giftCount", n > 0);
+  visible("pendingGifts", n > 0);
+  words(
+    "pendingGifts",
+    n + (n === 1 ? " unopened gift" : " unopened gifts") + "  →",
+  );
+  $("navTrees").setAttribute(
+    "aria-label",
+    n ? "My trees, " + n + " unopened gifts" : "My trees",
+  );
+  updateReturnBar();
+}
+function clearPaused() {
+  paused = null;
+  visible("continueWork", false);
+  updateReturnBar();
+}
+function closeBooks() {
+  for (const id of ["viewer", "journal", "panel"])
+    if ($(id).open) $(id).close();
+}
+function closeFlow() {
+  navTicket++;
+  closeBooks();
+  if ($("editor").open) {
+    uploadVersion++;
+    $("editor").close();
+  }
+  if (theater.open) postClose();
+}
+function locked() {
+  return (
+    busy ||
+    posting ||
+    $("keepClub").disabled ||
+    ($("editor").open && $("confirm").disabled)
+  );
+}
+function goHome() {
+  if (locked()) return;
+  const editor = $("editor").open;
+  const unfinished =
+    editor ||
+    (!demo &&
+      ["pack", "card", "mystery", "hang"].includes(step) &&
+      !delivery &&
+      !draft?.saveLabel) ||
+    (theater.open &&
+      ["preview", "guest", "ready", "share", "host"].includes(postMode));
+  if (unfinished) {
+    paused = {
+      editor,
+      scroll: $("editor").scrollTop,
+      guestEditor,
+      editingJoin,
+      editingDraft,
+      directInvite,
+      step,
+      draft,
+      remote,
+      role,
+      tree,
+      gifts,
+      joining,
+      delivery,
+      demo,
+      albumPage,
+      postMode,
+      postA,
+      postB,
+      replyDraft,
+    };
+    const name = editor ? $("petName").value.trim() : draft?.name;
+    words(
+      "continueWork",
+      editor
+        ? "Continue editing" + (name ? " · " + name : "") + " →"
+        : postMode
+          ? "Return to invitation →"
+          : "Continue " + (name ? name + "’s" : "your") + " card →",
+    );
+    visible("continueWork");
+  }
+  closeFlow();
+  home();
+  refresh().catch(() => {});
+}
+async function resumeFlow() {
+  if (!paused || locked()) return;
+  const saved = paused;
+  if (saved.remote?.shared) {
+    try {
+      const data = await api("GET", null, saved.remote);
+      saved.tree = await Promise.all(data.people.map(prepare));
+      saved.gifts = data.gifts || [];
+      saved.remote.rev = data.rev;
+      saved.postA = saved.tree[0];
+    } catch (e) {
+      if (e.status === 404) clearPaused();
+      toast(e.message);
+      return;
+    }
+  }
+  if (paused !== saved || step !== "home") return;
+  closeFlow();
+  clearPaused();
+  ({
+    draft,
+    remote,
+    role,
+    tree,
+    gifts,
+    joining,
+    delivery,
+    demo,
+    albumPage,
+    guestEditor,
+    editingJoin,
+    editingDraft,
+    directInvite,
+    replyDraft,
+  } = saved);
+  render(saved.step);
+  if (remote?.shared && role !== "guest") keepReference();
+  if (saved.postMode) showPost(saved.postMode, saved.postA, saved.postB, false);
+  if (saved.editor) {
+    $("editor").showModal();
+    $("editor").scrollTop = saved.scroll;
+  }
+}
+$("continueWork").onclick = resumeFlow;
+function currentTab(box) {
+  if (box === journal)
+    return ["sample", "yearbook", "gift"].includes(journalMode)
+      ? "year"
+      : journalMode === "tree"
+        ? "trees"
+        : "cards";
+  if (box === $("panel")) return box.dataset.tab;
+  if (box === theater) return postMode === "landing" ? "" : "trees";
+  if (box) return "";
+  return step === "home" ? "home" : step === "tree" ? "trees" : "cards";
+}
+function backFrom(box) {
+  if (box === theater) return leavePost();
+  if (
+    box === journal &&
+    !$("detail").hidden &&
+    !["gift", "collect"].includes(journalMode)
+  )
+    return overview(false);
+  if (box === $("editor") && step === "home" && !theater.open) return goHome();
+  if (box) return box.close();
+  if (step !== "home") goHome();
+}
+function startNew() {
+  if ($("editor").open) {
+    closeBooks();
     return;
   }
-  if (stored().trees.length || step !== "home") return shelf();
-  openAlbum(examples, 0, "sample");
+  closeFlow();
+  home();
+  edit(false);
+}
+function goToTree(t) {
+  closeFlow();
+  home();
+  openTree(t, t.role);
+}
+function treeList() {
+  const list = [...stored().trees].sort(
+    (a, b) => (b.pending || 0) - (a.pending || 0),
+  );
+  const c = sheet(
+    "My trees",
+    list.length
+      ? "Choose a tree to open gifts, invite friends or see your ornaments."
+      : "Make a card to start a tree. Invite a friend when you’re ready.",
+    "CHRISTMAS   /   " + config.year,
+  );
+  $("panel").dataset.tab = "trees";
+  for (const t of list) {
+    const r = el("article");
+    const state = t.pending
+      ? t.pending + " unopened"
+      : !t.shared
+        ? "This visit"
+        : t.admin
+          ? "Your tree"
+          : t.accepted
+            ? "Friends"
+            : "Waiting for a reply";
+    const visit = btn(
+      t.name + "’s tree  ·  " + state + "  →",
+      () => goToTree(t),
+      "treeLink",
+    );
+    if (t.pending) visit.classList.add("waiting");
+    r.append(visit);
+    c.append(r);
+  }
+  if (
+    step === "tree" &&
+    (demo || role === "guest" || !list.some((t) => t.id === remote?.id))
+  )
+    c.append(
+      btn(
+        "Return to " + label() + "’s tree",
+        () => {
+          closeBooks();
+          if (theater.open) leavePost();
+        },
+        "primary",
+      ),
+    );
+  else if (
+    ["pack", "card", "mystery", "hang"].includes(step) ||
+    $("editor").open
+  )
+    c.append(btn("Continue my card", closeBooks, "primary"));
+  else c.append(btn("Make a new card", startNew, "primary"));
+  if (!localPreview)
+    c.append(
+      btn(
+        account.user ? "Manage account & friends" : "Sign in to find my trees",
+        () => {
+          dismiss();
+          accountSheet();
+        },
+        "quietLink",
+      ),
+    );
+}
+async function pickInvitation() {
+  closeBooks();
+  const ticket = ++navTicket;
+  const c = sheet(
+    "Invite a friend",
+    "Choose your pet to preview the card. No link is sent automatically.",
+    "YEARBOOK",
+  );
+  $("panel").dataset.tab = "year";
+  const owned = stored().trees.filter((t) => t.role === "host");
+  const local = (await vault("all")).filter((p) => p.type === "card");
+  if (ticket !== navTicket || !$("panel").open) return;
+  for (const t of owned)
+    c.append(
+      btn(
+        t.name + "’s tree →",
+        async () => {
+          closeFlow();
+          home();
+          await openTree(t, "host");
+          if (
+            remote?.id === t.id &&
+            role === "host" &&
+            step === "tree" &&
+            !document.querySelector("dialog[open]")
+          )
+            invite();
+        },
+        "treeLink",
+      ),
+    );
+  for (const card of local)
+    c.append(
+      btn(
+        card.name + " · " + styles[card.finish][0] + " →",
+        async () => {
+          const ready = await prepare(card);
+          if (ticket !== navTicket || !$("panel").open) return;
+          closeFlow();
+          home();
+          draft = ready;
+          render("card");
+          showPost("host", ready);
+        },
+        "treeLink",
+      ),
+    );
+  c.append(
+    btn(
+      "Make a new invitation",
+      () => {
+        closeFlow();
+        home();
+        edit(false, null, true);
+      },
+      "primary",
+    ),
+  );
+}
+function emptyBook(year, localCards) {
+  const c = sheet(
+    year ? "Friends’ yearbook" : "My cards",
+    year
+      ? "When a friend sends a card back, accept their gift to add each other to your yearbooks."
+      : "Tear open a pack and add your first card. Device cards are private to this browser.",
+    "CHRISTMAS   /   " + config.year,
+  );
+  $("panel").dataset.tab = year ? "year" : "cards";
+  const pending = account.trees.find((t) => t.pending);
+  if (year && pending)
+    c.append(
+      btn(
+        "Open gifts on " + pending.name + "’s tree",
+        () => goToTree({ ...pending, shared: true, role: "host" }),
+        "primary",
+      ),
+    );
+  else if ($("editor").open || theater.open)
+    c.append(
+      btn(
+        $("editor").open ? "Back to editing" : "Back to the invitation",
+        closeBooks,
+        "primary",
+      ),
+    );
+  else if (year && step === "tree" && role === "host" && !demo)
+    c.append(
+      btn(
+        "Invite a friend",
+        () => {
+          dismiss();
+          invite();
+        },
+        "primary",
+      ),
+    );
+  else if (step !== "home")
+    c.append(
+      btn(
+        step === "tree" ? "Back to the tree" : "Continue my card",
+        closeBooks,
+        "primary",
+      ),
+    );
+  else if (year && (account.trees.length || localCards.length))
+    c.append(btn("Invite a friend", pickInvitation, "primary"));
+  else
+    c.append(
+      btn(
+        paused ? "Continue my card" : "Create my pet card",
+        paused
+          ? () => {
+              dismiss();
+              resumeFlow();
+            }
+          : startNew,
+        "primary",
+      ),
+    );
+  if (year)
+    c.append(
+      btn(
+        samplePair ? "Open our sample yearbook" : "See a sample yearbook",
+        () => {
+          dismiss();
+          openAlbum(samplePair || examples, 0, "sample");
+        },
+        "quietLink",
+      ),
+    );
+  else if (step === "home" && !$("editor").open && !theater.open)
+    c.append(
+      btn(
+        "Try Miso’s pack",
+        () => {
+          dismiss();
+          tear();
+        },
+        "quietLink",
+      ),
+    );
+  if (!account.user && !localPreview)
+    c.append(
+      btn(
+        year ? "Sign in to find friends" : "Sign in to find my cards",
+        async () => {
+          try {
+            await authorize();
+            goTab(year ? "year" : "cards");
+          } catch (e) {
+            if ($("panel").open) c.append(el("p", e.message));
+          }
+        },
+        "quietLink",
+      ),
+    );
+}
+async function goTab(target, box) {
+  if (locked() || !step) return;
+  if (target === "home") return goHome();
+  if (
+    box === journal &&
+    currentTab(box) === target &&
+    ["yearbook", "saved"].includes(journalMode)
+  ) {
+    overview(false);
+    return;
+  }
+  const ticket = ++navTicket;
+  closeBooks();
+  const wait = sheet(
+    target === "trees"
+      ? "My trees"
+      : target === "cards"
+        ? "My cards"
+        : "Friends’ yearbook",
+    "Loading…",
+    "IAI.PET",
+  );
+  $("panel").dataset.tab = target;
+  const stillHere = () =>
+    ticket === navTicket &&
+    $("panel").open &&
+    wait.firstElementChild === marker;
+  const marker = wait.firstElementChild;
+  nav.paint();
+  try {
+    if (target === "trees") {
+      await refresh().catch(() => {});
+      if (stillHere()) {
+        treeList();
+        nav.paint();
+      }
+      return;
+    }
+    const year = target === "year";
+    const records = await allCards(year);
+    if (!stillHere()) return;
+    if (!records.length) {
+      const localCards = (await vault("all")).filter((r) => r.type === "card");
+      if (!stillHere()) return;
+      emptyBook(year, localCards);
+      nav.paint();
+      return;
+    }
+    const prepared = await Promise.all(records.map(prepare));
+    if (!stillHere()) return;
+    dismiss();
+    await openAlbum(
+      prepared,
+      year ? 0 : prepared.length - 1,
+      year ? "yearbook" : "saved",
+    );
+  } catch (e) {
+    if (stillHere()) {
+      wait.querySelector("p").textContent =
+        "Couldn’t load this collection. Your cards haven’t been changed.";
+      wait.append(btn("Try again", () => goTab(target), "primary"));
+    }
+  }
+}
+const nav = installNavigation({
+  tab: currentTab,
+  go: goTab,
+  back: backFrom,
+  locked,
+});
+$("editor").querySelector(".close").onclick = () => backFrom($("editor"));
+$("editor").oncancel = (e) => {
+  e.preventDefault();
+  if (!locked()) backFrom($("editor"));
 };
+$("yearOpen").onclick = () => goTab("year");
+$("pendingGifts").onclick = () => goTab("trees");
+function refreshOnReturn() {
+  if (account.user && !document.hidden && !posting && !busy && step === "home")
+    refresh().catch(() => {});
+}
+addEventListener("focus", refreshOnReturn);
+document.addEventListener("visibilitychange", refreshOnReturn);
+setInterval(refreshOnReturn, 60000);
 
 function view(p) {
   lastView = p;
@@ -2852,7 +3671,7 @@ async function showPicture() {
   visible("right", who.length > 1);
   const controls = $("viewActions");
   controls.replaceChildren(
-    btn("Save pet card", () =>
+    btn("Download PNG", () =>
       downloadCanvas(collector(p, art.alpine), "pet-card.png"),
     ),
     btn("E-ink preview", () => {
@@ -3112,6 +3931,8 @@ async function start() {
         id: uid(),
         name: i ? "Coco" : "Miso",
         trait: i ? "Cuddle expert" : "Cookie thief",
+        question: "My hidden talent",
+        answer: i ? "Catching snowflakes" : "Unwrapping presents",
         secret: i
           ? "Santa’s cookies? I thought they were for me."
           : "I put my paw prints on every present.",
@@ -3163,12 +3984,6 @@ async function start() {
     p.stamp = i ? 3 : 0;
     p.design = i ? "portrait" : "winter";
   }
-  if (visual) {
-    visual.change("popup");
-    visual.images(examples, 2, null);
-    $("showTree").src = visual.capture().toDataURL();
-  } else $("showTree").src = config.scene;
-  $("polaroid").src = face(examples[0]);
   function sampleArtwork() {
     if (step === "home" && draft)
       Object.assign(draft, { mask: examples[0].mask, cut: examples[0].cut });
@@ -3177,12 +3992,14 @@ async function start() {
       .forEach((node, i) => {
         node.src = collector(examples[i], alpine).toDataURL("image/jpeg", 0.88);
       });
-    $("tinyCard").src = $("showCard").src = $("fan").firstElementChild.src;
   }
+  document
+    .querySelectorAll(".yearPics img")
+    .forEach((node, i) => (node.src = face(examples[i])));
   sampleArtwork();
   (async () => {
     for (const p of examples) {
-      p.mask = await maskFor(p.crop);
+      p.mask = await maskFor(p.crop).catch(() => null);
       p.cut = await silhouette(p.crop, p.mask);
     }
     sampleArtwork();
@@ -3203,11 +4020,14 @@ async function start() {
     if (entry) await openTree(entry, entry.role);
     else home();
   } else {
+    const previewInvitation = hash() === "invite";
     home();
-    if (!hash() || hash() === "invite") showPost("landing", examples[0]);
+    if (previewInvitation) showPost("landing", examples[0]);
   }
 }
-addEventListener("hashchange", () => location.reload());
+addEventListener("hashchange", () => {
+  if (nav.shouldReloadHash()) location.reload();
+});
 start()
   .finally(() => $("postalLoading")?.remove())
   .catch((e) => {

@@ -28,6 +28,13 @@ export function signIn() {
       clearInterval(timer);
       resolve(ok);
     };
+    if (["localhost", "127.0.0.1"].includes(location.hostname)) {
+      btn.disabled = true;
+      msg.textContent =
+        "Local preview only. Try the Christmas invitation on the home page to make a sample yearbook without signing in.";
+      d.showModal();
+      return;
+    }
     btn.disabled = false;
     msg.textContent = "";
     form.onsubmit = async (e) => {

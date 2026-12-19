@@ -268,8 +268,14 @@ export function stage(canvas, events, illustration) {
     requestAnimationFrame(draw);
     if (
       document.hidden ||
-      document.getElementById("journal")?.open ||
-      document.getElementById("letter")?.open
+      document.querySelector("dialog[open]") ||
+      (reduced &&
+        now - previous < 100 &&
+        !drag &&
+        !revealStart &&
+        !flipStart &&
+        !resetting &&
+        !orbit)
     )
       return;
     const delta = Math.min(0.06, (now - previous) / 1000);

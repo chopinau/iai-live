@@ -88,12 +88,24 @@ function reverse(p) {
   burst(c, 450, 761, 16);
   text(
     c,
-    p.secret ? "M Y   L I T T L E   S E C R E T" : "M Y    W I S H",
+    p.answer
+      ? p.question.toUpperCase()
+      : p.secret
+        ? "A   N O T E   F O R   Y O U"
+        : "M Y    W I S H",
     842,
     36,
     "#875126",
   );
-  greetingLines(c, p.secret || p.wish, 989, 687, 229, 60, "#183b32");
+  greetingLines(
+    c,
+    p.answer || p.secret || p.wish,
+    989,
+    687,
+    229,
+    60,
+    "#183b32",
+  );
   text(
     c,
     styles[p.finish][0] +
