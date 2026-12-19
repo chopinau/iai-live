@@ -82,16 +82,24 @@ async function payload(req, max) {
 }
 const shop = "https://iai.pet";
 const issuer = "https://shopify.com/authentication/74952343803";
-async function discovery() {
-  const r = await fetch(shop + "/.well-known/openid-configuration", {
+async function shopMetadata(name) {
+  const response = await fetch(shop + "/.well-known/" + name, {
     redirect: "manual",
-  });
-  const config = await r.json();
+    headers: { "User-Agent": "iai.pet Christmas Club", Accept: "application/json" },
+  }).catch(() => null);
+  const data = response?.ok ? await response.json().catch(() => null) : null;
+  if (!data || typeof data !== "object") {
+    console.error("Shopify metadata unavailable", name, response?.status || 0);
+    fail(503, "Shopify sign-in is temporarily unavailable. Please try again.");
+  }
+  return data;
+}
+async function discovery() {
+  const config = await shopMetadata("openid-configuration");
   if (
-    !r.ok ||
     config.issuer !== issuer ||
     ![config.authorization_endpoint, config.token_endpoint].every(
-      (x) => new URL(x).origin === "https://shopify.com",
+      (x) => typeof x === "string" && x.startsWith(issuer + "/"),
     )
   )
     fail(503, "Shopify login is unavailable.");
@@ -180,11 +188,7 @@ async function oauth(env, url, req, ip) {
     fail(401, "Shopify sign-in failed. Close this window and try again.");
   const { access_token } = await exchange.json();
   // Only trust the authenticated Customer API response. Never accept browser IDs or decode unsigned token claims.
-  const api = await (
-    await fetch(shop + "/.well-known/customer-account-api", {
-      redirect: "manual",
-    })
-  ).json();
+  const api = await shopMetadata("customer-account-api");
   if (
     !access_token ||
     !api.graphql_api?.startsWith(
