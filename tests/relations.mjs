@@ -1,4 +1,4 @@
-// Local Shopify OAuth simulation with isolated D1 and R2.
+// Local Shopify OAuth simulation with isolated D1 only.
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -10,7 +10,7 @@ const mf = new Miniflare(
     scriptPath: "worker.mjs",
     compatibilityDate: "2026-06-01",
     d1Databases: ["DB"],
-    r2Buckets: ["BUCKET"],
+
     bindings: {
       PUBLIC_ORIGIN: origin,
       SHOPIFY_CLIENT_ID: "client",
@@ -63,6 +63,7 @@ try {
     .split(";")
     .filter((x) => x.trim()))
     await db.prepare(q).run();
+  await db.prepare(readFileSync("migrations/0003_media.sql", "utf8")).run();
   const call = async (
     cookie,
     path,
@@ -115,7 +116,7 @@ try {
   }
   const photo =
     "data:image/jpeg;base64," +
-    readFileSync("assets/miso.jpg").toString("base64");
+    readFileSync("tests/fixture.jpg").toString("base64");
   const card = (name) => ({
     name,
     photos: [photo],
@@ -224,15 +225,64 @@ try {
   assert.equal(waiting.length, 1);
   await call(a, path, "DELETE", { id: waiting[0].id });
   assert.equal((await call(a, path)).gifts.length, 0);
-  const bucket = await mf.getR2Bucket("BUCKET");
-  for (let i = 0; i < 30 && (await bucket.head("cards/" + gift.pet)); i++)
-    await new Promise((r) => setTimeout(r, 30));
-  assert.equal(await bucket.head("cards/" + gift.pet), null);
+  assert.equal(
+    await db
+      .prepare("SELECT 1 FROM card_media WHERE card=?")
+      .bind(gift.pet)
+      .first(),
+    null,
+  );
   console.log(
-    "PASS simultaneous link claims, declining a gift, R2 photo cleanup",
+    "PASS simultaneous link claims, declining a gift, D1 photo cleanup",
   );
   await call(a, path, "DELETE", {});
   await call(a, path, "GET", null, null, 404);
+  const privateCard = {
+    ...card("Pine"),
+    privateOnly: true,
+    question: "My dream playdate",
+    answer: "Beach walk",
+  };
+  await call(
+    a,
+    "trees",
+    "POST",
+    { ...privateCard, photos: [photo, photo] },
+    null,
+    400,
+  );
+  await call(
+    a,
+    "trees",
+    "POST",
+    { ...privateCard, answer: "a".repeat(49) },
+    null,
+    400,
+  );
+  const saved = await call(a, "trees", "POST", privateCard, null, 201);
+  assert.equal(saved.invite, undefined);
+  assert.equal(
+    await db
+      .prepare("SELECT 1 FROM invites WHERE tree=?")
+      .bind(saved.id)
+      .first(),
+    null,
+  );
+  const privatePath = "trees/" + saved.id;
+  const mine = (await call(a, privatePath)).people[0];
+  const portrait = privatePath + "/art/" + mine.id;
+  for (const who of ["", b]) {
+    await call(who, privatePath, "GET", null, null, 404);
+    await call(who, portrait, "GET", null, null, 404);
+  }
+  const signed = await call(a, portrait);
+  assert.equal(signed.question, privateCard.question);
+  assert.equal(signed.answer, privateCard.answer);
+  assert.equal(signed.birthday, undefined);
+  assert.equal(signed.photos.length, 1);
+  console.log(
+    "PASS private collection without invitation, one portrait, yearbook fields and access controls",
+  );
   await call(b, "logout", "POST", {});
   assert.equal((await call(b, "v1/session")).user, null);
   console.log("PASS withdrawal, link cancellation, expiry, deletion, sign-out");

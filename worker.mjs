@@ -236,7 +236,7 @@ async function oauth(env, url, req, ip) {
 function jpeg(p) {
   check(
     typeof p === "string" &&
-      p.length <= 650000 &&
+      p.length <= 82000 &&
       p.startsWith("data:image/jpeg;base64,/9j/") &&
       p.length > 100,
   );
@@ -273,7 +273,7 @@ function card(raw) {
   }
   const name = field("name", 20).normalize("NFC");
   check(name && !/[\u0000-\u001f]/.test(name));
-  check(Array.isArray(photos) && photos.length > 0 && photos.length <= 4);
+  check(Array.isArray(photos) && photos.length === 1);
   for (const p of photos) jpeg(p);
   check(
     !mask ||
@@ -313,6 +313,14 @@ function card(raw) {
     wish: field("wish", 120),
     secret: field("secret", 80),
     to: field("to", 24),
+    question: [
+      "My favorite treat",
+      "My hidden talent",
+      "My dream playdate",
+    ].includes(raw.question)
+      ? raw.question
+      : "My favorite treat",
+    answer: field("answer", 48),
     trait: field("trait", 30),
     serial: /^[0-9A-F]{6}$/.test(raw.serial)
       ? raw.serial
@@ -327,7 +335,6 @@ async function cleanup(env) {
     Date.now(),
   );
   if (!rows.length) return;
-  await env.BUCKET.delete(rows.map((r) => "cards/" + r.id));
   await env.DB.batch(
     rows.map((r) => stmt(env, "DELETE FROM cleanup WHERE id=?", r.id)),
   );
@@ -358,9 +365,6 @@ async function upload(env, user, raw, tree, invite) {
     );
   if (tree && (!invite || tree.uid === uid))
     fail(403, "Ask your friend for a fresh invitation.");
-  // Stage R2 writes for removal if the subsequent transaction fails or is interrupted.
-  await run(env, "INSERT INTO cleanup VALUES(?,?)", id, now + 3600000);
-  await env.BUCKET.put("cards/" + id, JSON.stringify(data));
   const ops = [];
   if (!existing)
     ops.push(
@@ -401,7 +405,19 @@ async function upload(env, user, raw, tree, invite) {
         now,
       ),
     );
-  ops.push(stmt(env, "DELETE FROM cleanup WHERE id=?", id));
+  // Keep each D1 row below the value limit. Transaction includes the parent card.
+  const encoded = JSON.stringify(data);
+  for (let i = 0; i < encoded.length; i += 350000) {
+    ops.push(
+      stmt(
+        env,
+        "INSERT INTO card_media VALUES(?,?,?)",
+        id,
+        i,
+        encoded.slice(i, i + 350000),
+      ),
+    );
+  }
   try {
     await env.DB.batch(ops);
   } catch (err) {
@@ -453,7 +469,7 @@ async function route(req, env, ctx) {
       env.PUBLIC_ORIGIN
     );
     await first(env, "SELECT 1 FROM trees LIMIT 1");
-    await env.BUCKET.head("health-check");
+    await first(env, "SELECT 1 FROM card_media LIMIT 1");
     return json({ ok: ready }, ready ? 200 : 503);
   }
   const session = (req.headers.get("cookie") || "").match(
@@ -496,7 +512,7 @@ async function route(req, env, ctx) {
     const friends = user
       ? await all(
           env,
-          `SELECT DISTINCT t.id AS tree, a.name AS host, b.name AS guest,c.id AS card,t.uid=? AS admin FROM cards c JOIN trees t ON c.tree=t.id JOIN pets a ON a.id=t.host JOIN pets b ON b.id=c.pet WHERE c.pair IS NOT NULL AND c.accepted=1 AND (c.uid=? OR t.uid=?)`,
+          `SELECT DISTINCT t.id AS tree, a.name AS host, b.name AS guest,c.created AS signedAt,c.id AS card,t.uid=? AS admin FROM cards c JOIN trees t ON c.tree=t.id JOIN pets a ON a.id=t.host JOIN pets b ON b.id=c.pet WHERE c.pair IS NOT NULL AND c.accepted=1 AND (c.uid=? OR t.uid=?) ORDER BY c.created DESC`,
           uid,
           uid,
           uid,
@@ -537,7 +553,9 @@ async function route(req, env, ctx) {
   if (path === "/api/trees" && method === "POST") {
     requireUser();
     await rate(env, "post" + uid, 20, 3600000);
-    const id = await upload(env, user, await payload(req, 2750000));
+    const input = await payload(req, 160000);
+    const id = await upload(env, user, input);
+    if (input.privateOnly === true) return json({ id, admin: true }, 201);
     return json({ id, admin: true, invite: await invitation(env, id) }, 201);
   }
   const match = path.match(
@@ -578,9 +596,13 @@ async function route(req, env, ctx) {
       Number(owner),
     );
     if (!visible) missing();
-    const image = await env.BUCKET.get("cards/" + art);
-    if (!image) missing();
-    return new Response(image.body, {
+    const parts = await all(
+      env,
+      "SELECT data FROM card_media WHERE card=? ORDER BY part",
+      art,
+    );
+    if (!parts.length) missing();
+    return new Response(parts.map((p) => p.data).join(""), {
       headers: {
         "Content-Type": "application/json",
         "Cache-Control": "private,no-store",
@@ -606,7 +628,7 @@ async function route(req, env, ctx) {
     requireUser();
     if (method === "POST") {
       await rate(env, "post" + uid, 20, 3600000);
-      await upload(env, user, await payload(req, 2750000), t, invite);
+      await upload(env, user, await payload(req, 160000), t, invite);
     } else {
       const body = await payload(req, 1024);
       if (method === "DELETE" && !body.id && owner) {

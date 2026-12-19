@@ -640,6 +640,10 @@ export function createPostcard(canvas, background, onSpot) {
     raf = requestAnimationFrame(tick);
     if (
       document.hidden ||
+      (reduced &&
+        now - prev < 150 &&
+        Math.abs(yaw - goal) < 0.001 &&
+        Math.abs(tilt - pitch) < 0.001) ||
       canvas.closest("[hidden]") ||
       document.querySelector("dialog[open]:not(#letter)")
     )
