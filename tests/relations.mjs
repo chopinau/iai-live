@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 const issuer = "https://shopify.com/authentication/74952343803",
   origin = "https://test.example";
+let mockMetadataError = 0;
 const mf = new Miniflare(
   convertV4MiniflareOptions({
     modules: true,
@@ -17,6 +18,12 @@ const mf = new Miniflare(
       SHOPIFY_CLIENT_SECRET: "secret",
     },
     outboundService: async (req) => {
+      if (req.url.includes("/.well-known/")) {
+        assert.ok(req.headers.get("user-agent")?.includes("iai.pet"));
+        assert.equal(req.headers.get("accept"), "application/json");
+        if (mockMetadataError)
+          return new Response("<html>not JSON</html>", { status: mockMetadataError });
+      }
       if (req.url.endsWith("openid-configuration"))
         return Response.json({
           issuer,
@@ -92,6 +99,13 @@ try {
     );
     return { ...j, cookie: r.headers.get("set-cookie")?.split(";")[0] };
   };
+  for (const status of [403, 200]) {
+    mockMetadataError = status;
+    const bad = await call("", "auth/start", "POST", {}, null, 503);
+    assert.ok(!bad.cookie && !bad.url);
+  }
+  mockMetadataError = 0;
+  console.log("PASS Shopify metadata headers, rejected request and non-JSON response");
   async function login(name) {
     const start = await call("", "auth/start", "POST", {});
     const target = new URL(start.url);
