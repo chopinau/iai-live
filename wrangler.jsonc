@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "iai-pet-christmas",
+  "name": "iai-live",
   "main": "worker.mjs",
   "compatibility_date": "2026-06-01",
   "workers_dev": false,
@@ -18,12 +18,6 @@
       "binding": "DB",
       "database_name": "iai-pet-club",
       "database_id": "35bb7dd0-d351-41dc-ba64-986796cd77f7"
-    }
-  ],
-  "r2_buckets": [
-    {
-      "binding": "BUCKET",
-      "bucket_name": "iai-pet-private"
     }
   ],
   "triggers": {

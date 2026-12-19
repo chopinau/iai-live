@@ -33,7 +33,7 @@ function verify() {
 }
 if (process.argv.includes("--check")) {
   verify();
-  console.log("非敏感发布配置检查通过。仍需确认云服务与发信密钥可用。");
+  console.log("非敏感发布配置检查通过。仍需确认云服务与 Shopify 密钥可用。");
 } else {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   const ask = async (title, fallback) =>
